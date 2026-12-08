@@ -43,6 +43,7 @@ DB_SECONDARY_PASSWORD=postgres
 
 KAFKA_BROKERS=localhost:9092
 KAFKA_CONSUMER_GROUP_ID=wbard-sync-group
+KAFKA_COMPRESSION_TYPE=none
 
 # Kafka business topics
 
@@ -173,7 +174,7 @@ KAFKA_SA_MASTER_TOPIC=wbsarathi.sa-master.events
     a. cd /d C:\kafka
     b. bin\windows\kafka-topics.bat --create --topic wbsarathi.sa-master.events --bootstrap-server localhost:9092 --partitions 1 --replication-factor 1
     c. Verify if the topic is created: bin\windows\kafka-topics.bat --describe --topic wbsarathi.sa-master.events --bootstrap-server localhost:9092
-11. Adding explicit casts to ensure that Kafka receives consistent Boolean and integer values (my table):
+11. Adding explicit casts to ensure that Kafka receives consistent Boolean and integer values (my table) (optional):
 
 protected function casts(): array
 {
@@ -192,34 +193,236 @@ return [
 
 12. Create a reusable Kafka producer (Laravel service in App\Services (create folder if not there already, there's no artisan command to create service class)):
 
-<?php
-
-namespace App\Services;
-
-use Illuminate\Support\Str;
-use Junges\Kafka\Facades\Kafka;
-
 class KafkaService
 {
-  public function publish(
+
+    public function publish(
     string $topic,
-    string $event,
-    string $key,
-    array $data
-  ): void {
-    Kafka::publish(config('kafka.brokers'))
-      ->onTopic($topic)
-      ->withKafkaKey($key)
-      ->withBodyKey('event_id', (string) Str::uuid())
-      ->withBodyKey('event', $event)
-      ->withBodyKey('version', 1)
-      ->withBodyKey('source', 'wbsarathi')
-      ->withBodyKey('timestamp', now()->toIso8601String())
-      ->withBodyKey('data', $data)
-      ->send();
-  }
+        string $event,
+        string $key,
+        array $data
+    ): void {
+        Kafka::publish(config('kafka.brokers'))
+        ->onTopic($topic)
+    ->withKafkaKey($key)
+    ->withBodyKey('event_id', (string) Str::uuid())
+    ->withBodyKey('event', $event)
+    ->withBodyKey('version', 1)
+    ->withBodyKey('source', 'wbsarathi')
+    ->withBodyKey('timestamp', now()->toIso8601String())
+    ->withBodyKey('data', $data)
+    ->send();
+    }
+
 }
 
 ---
 
 13. Create an observer: php artisan make:observer SaMasterObserver --model=SaMaster
+
+class SaMasterObserver
+{
+
+    public function created(SaMaster $record): void
+    {
+
+        $this->publish('SaMasterCreated', $record);
+
+    }
+
+    // -----------------
+
+    public function updated(SaMaster $record): void
+    {
+        $event = $record->wasChanged('active')
+            ? 'SaMasterStatusChanged'
+            : 'SaMasterUpdated';
+
+        $this->publish($event, $record);
+    }
+
+    // -----------------
+
+    private function publish(string $event, SaMaster $record): void
+    {
+        try {
+            $record->refresh();
+
+            app(KafkaService::class)->publish(
+                topic: config('kafka_topics.sa_master'),
+                event: $event,
+                key: (string) $record->getKey(),
+                data: [
+                    'id' => $record->id,
+                    'is_parent' => $record->is_parent,
+                    'name' => $record->name,
+                    'slug' => $record->slug,
+                    'parent_id' => $record->parent_id,
+                    'board_name' => $record->board_name,
+                    'board_code' => $record->board_code,
+                    'active' => $record->active,
+                    'sort_order' => $record->sort_order,
+                    'created_at' => $record->getRawOriginal('created_at'),
+                    'updated_at' => $record->getRawOriginal('updated_at'),
+                ]
+            );
+        } catch (\Throwable $th) {
+            Log::error('SaMaster Kafka publishing failed', [
+                'event' => $event,
+                'record_id' => $record->getKey(),
+                'exception' => $th,
+            ]);
+        }
+    }
+
+}
+
+---
+
+14. Why create observer? So that your controller methods does not have to contain any Kafka-specific code
+15. There is a catch. Kafka uses `librdkafka` for compression in Windows. Where as Laravel uses Snappy.
+16. Fix:
+    a. Change 'compression' in config/kafka.php: 'compression' => env('KAFKA_COMPRESSION_TYPE', 'none')
+    b. Laravel .env is already taken care of
+17. Restart your Laravel development server and any running Laravel Kafka consumers
+
+---
+
+18. Create a Kafka consumer in Laravel project: php artisan kafka:consume-sa-master (and put the below code)
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Junges\Kafka\Facades\Kafka;
+use Junges\Kafka\Contracts\ConsumerMessage;
+use Junges\Kafka\Contracts\MessageConsumer;
+
+class ConsumeSaMasterEvents extends Command
+{
+
+    protected $signature = 'kafka:consume-sa-master';
+
+    protected $description =
+    'Synchronize SaMaster records to WBARD database';
+
+    public function handle()
+    {
+
+        $this->info('Kafka consumer started.');
+        $this->info('Waiting for SaMaster events...');
+
+        $consumer = Kafka::consumer([
+            config('kafka_topics.sa_master')
+        ])
+            ->withBrokers(config('kafka.brokers'))
+            ->withConsumerGroupId('wbard-sync-group')
+            ->withOptions([
+                'auto.offset.reset' => 'earliest',
+            ])
+            ->withManualCommit()
+            ->stopOnFailure()
+            ->withHandler(
+                function (
+                    ConsumerMessage $message,
+                    MessageConsumer $consumer
+                ) {
+                    $body = $message->getBody();
+
+                    try {
+                        $this->synchronize($body);
+
+                        $consumer->commit($message);
+
+                        $this->info(sprintf(
+                            '[%s] %s | Record ID: %s | Synchronized',
+                            now()->toDateTimeString(),
+                            $body['event'],
+                            $body['data']['id']
+                        ));
+                    } catch (\Throwable $th) {
+                        Log::error('WBARD synchronization failed', [
+                            'event_id' => $body['event_id'] ?? null,
+                            'record_id' => $body['data']['id'] ?? null,
+                            'exception' => $th,
+                        ]);
+
+                        $this->error($th->getMessage());
+
+                        throw $th;
+                    }
+                }
+            )->build();
+
+        $consumer->consume();
+
+        return self::SUCCESS;
+    }
+
+    private function synchronize(array $body): void
+    {
+
+        if (($body['source'] ?? null) !== 'wbsarathi') {
+            throw new \RuntimeException(
+                'Invalid event source.'
+            );
+        }
+
+        if (($body['version'] ?? null) !== 1) {
+            throw new \RuntimeException(
+                'Unsupported event version.'
+            );
+        }
+
+        if (!in_array($body['event'] ?? null, [
+            'SaMasterCreated',
+            'SaMasterUpdated',
+            'SaMasterStatusChanged',
+        ], true)) {
+            throw new \RuntimeException(
+                'Unsupported event type.'
+            );
+        }
+
+        $data = $body['data'];
+
+        $db = DB::connection('pgsql_secondary');
+
+        $db->transaction(function () use ($db, $data) {
+            $db->table('ard_masters')->upsert([
+                [
+                    'id' => $data['id'],
+                    'is_parent' => $data['is_parent'],
+                    'name' => $data['name'],
+                    'slug' => $data['slug'],
+                    'parent_id' => $data['parent_id'],
+                    'board_name' => $data['board_name'],
+                    'board_code' => $data['board_code'],
+                    'active' => $data['active'],
+                    'sort_order' => $data['sort_order'],
+                    'created_at' => $data['created_at'],
+                    'updated_at' => $data['updated_at'],
+                ]
+            ], ['id'], [
+                'is_parent',
+                'name',
+                'slug',
+                'parent_id',
+                'board_name',
+                'board_code',
+                'active',
+                'sort_order',
+                'created_at',
+                'updated_at',
+            ]);
+        }, 3);
+    }
+
+}
+
+---
+
+19. Open a CMD from Laravel project and run: php artisan kafka:consume-sa-master
+20. Keep this consumer command running. This will sync previously queued data and insert / update / delete current and future data
