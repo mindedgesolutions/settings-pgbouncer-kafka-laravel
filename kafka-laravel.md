@@ -160,6 +160,7 @@ KAFKA_SA_MASTER_TOPIC=wbsarathi.sa-master.events
 
 7. Publish Kafka: php artisan vendor:publish --tag=laravel-kafka-config
 8. Create a new file 'kafka_topics.php' in 'config' folder and paste the following:
+
 <?php
   return [
     'sa_master' => env(
@@ -168,25 +169,27 @@ KAFKA_SA_MASTER_TOPIC=wbsarathi.sa-master.events
     ),
   ];
 
-
 9. Clear configuration cache: php artisan config:clear
 10. Create a Kafka topic (need to create a new topic manually every time):
+
     a. cd /d C:\kafka
     b. bin\windows\kafka-topics.bat --create --topic wbsarathi.sa-master.events --bootstrap-server localhost:9092 --partitions 1 --replication-factor 1
     c. Verify if the topic is created: bin\windows\kafka-topics.bat --describe --topic wbsarathi.sa-master.events --bootstrap-server localhost:9092
+
 11. Adding explicit casts to ensure that Kafka receives consistent Boolean and integer values (my table) (optional):
 
 protected function casts(): array
 {
-return [
 
-    'id' => 'integer',
-    'is_parent' => 'boolean',
-    'parent_id' => 'integer',
-    'active' => 'boolean',
-    'sort_order' => 'integer',
+    return [
 
-];
+        'id' => 'integer',
+        'is_parent' => 'boolean',
+        'parent_id' => 'integer',
+        'active' => 'boolean',
+        'sort_order' => 'integer',
+
+    ];
 }
 
 ---
