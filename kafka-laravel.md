@@ -294,7 +294,6 @@ class SaMasterObserver
 ---
 
 18. Create a Kafka consumer in Laravel project: php artisan kafka:consume-sa-master (and put the below code)
-<?php
 
 namespace App\Console\Commands;
 
