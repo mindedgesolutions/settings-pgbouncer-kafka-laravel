@@ -159,12 +159,16 @@ KAFKA_SA_MASTER_TOPIC=wbsarathi.sa-master.events
 ---
 
 7. Publish Kafka: php artisan vendor:publish --tag=laravel-kafka-config
+
+---
+
 8. Create a new file 'kafka_topics.php' in 'config' folder and paste the following:
 
-<?php
-  return [
-    'sa_master' => env('KAFKA_SA_MASTER_TOPIC', 'wbsarathi.sa-master.events'),
-  ];
+return [
+'sa_master' => env('KAFKA_SA_MASTER_TOPIC', 'wbsarathi.sa-master.events'),
+];
+
+---
 
 9. Clear configuration cache: php artisan config:clear
 10. Create a Kafka topic (need to create a new topic manually every time):
@@ -187,6 +191,7 @@ protected function casts(): array
         'sort_order' => 'integer',
 
     ];
+
 }
 
 ---
