@@ -163,10 +163,7 @@ KAFKA_SA_MASTER_TOPIC=wbsarathi.sa-master.events
 
 <?php
   return [
-    'sa_master' => env(
-    'KAFKA_SA_MASTER_TOPIC',
-    'wbsarathi.sa-master.events'
-    ),
+    'sa_master' => env('KAFKA_SA_MASTER_TOPIC', 'wbsarathi.sa-master.events'),
   ];
 
 9. Clear configuration cache: php artisan config:clear
