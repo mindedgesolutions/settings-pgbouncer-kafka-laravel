@@ -430,3 +430,9 @@ class ConsumeSaMasterEvents extends Command
 
 19. Open a CMD from Laravel project and run: php artisan kafka:consume-sa-master
 20. Keep this consumer command running. This will sync previously queued data and insert / update / delete current and future data
+
+---
+
+NOTE: If you have to stop the consumer, you need to run it again for Kafka to work: php artisan kafka:consume-sa-master
+
+---
