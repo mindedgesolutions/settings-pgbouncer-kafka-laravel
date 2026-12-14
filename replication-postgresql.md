@@ -88,3 +88,26 @@
     );
 
 15. Success message: CREATE SUBSCRIPTION. Query returned successfully in 109 msec
+
+## Further altercations
+
+1.  If you need custom columns instead of all of them:
+
+    CREATE PUBLICATION wbs_publication
+    FOR TABLE
+    public.table_1 (
+    id,
+    column_1,
+    column_2
+    ),
+    public.table_2 (
+    id,
+    column_1,
+    column_2
+    ),
+    public.table_3
+    WITH (
+    publish = 'insert, update, delete'
+    );
+
+2.  subscription process remains same
