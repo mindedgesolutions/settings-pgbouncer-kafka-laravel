@@ -58,14 +58,32 @@
 
 ## Start Kafka easily
 
-1. Create a batch file inside C:\kafka
+1. Create a batch file inside C:\kafka (name it start-kafka.bat)
 2. Paste the following contents:
+
    @echo off
+   title Kafka Server
+
    cd /d C:\kafka
+
+   REM Remove read-only attribute from obsolete metadata snapshots
+   if exist "data\_\_cluster_metadata-0\*.checkpoint.deleted" (
+   echo Removing read-only attributes from obsolete snapshots...
+   attrib -R "data\_\_cluster_metadata-0\*.checkpoint.deleted"
+   )
+
    set "KAFKA_HEAP_OPTS=-Xms1G -Xmx1G"
-   bin\windows\kafka-server-start.bat config\server.properties
-3. Start Kafka by double-clicking this file
-4. To stop Kafka press: Ctrl + C
+
+   echo Starting Kafka Server...
+   echo.
+
+   call bin\windows\kafka-server-start.bat config\server.properties
+
+   echo.
+   echo Kafka stopped with exit code: %ERRORLEVEL%
+   pause
+
+3. Start Kafka by double-clicking this file 4. To stop Kafka press: Ctrl + C
 
 ## PHP Kafka extension installation
 
